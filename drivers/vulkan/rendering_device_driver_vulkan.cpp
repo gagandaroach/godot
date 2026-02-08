@@ -45,6 +45,12 @@
 #include "thirdparty/swappy-frame-pacing/swappyVk.h"
 #endif
 
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_STREAMLINE_ENABLED
+#include "modules/streamline/streamline_vulkan_hooks.h"
+#endif
+
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof(a[0]))
 
 #define PRINT_NATIVE_COMMANDS 0
@@ -1119,6 +1125,31 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		device_functions.GetSwapchainImagesKHR = PFN_vkGetSwapchainImagesKHR(functions.GetDeviceProcAddr(vk_device, "vkGetSwapchainImagesKHR"));
 		device_functions.AcquireNextImageKHR = PFN_vkAcquireNextImageKHR(functions.GetDeviceProcAddr(vk_device, "vkAcquireNextImageKHR"));
 		device_functions.QueuePresentKHR = PFN_vkQueuePresentKHR(functions.GetDeviceProcAddr(vk_device, "vkQueuePresentKHR"));
+
+#ifdef MODULE_STREAMLINE_ENABLED
+		// Override with Streamline proxy function pointers when SL is active.
+		// SL proxies intercept swapchain and present calls to enable Frame Generation.
+		{
+			if (StreamlineVulkanHooks::is_available()) {
+				const StreamlineVulkanProxies &sl = StreamlineVulkanHooks::get_proxies();
+				if (sl.vkCreateSwapchainKHRProxy) {
+					device_functions.CreateSwapchainKHR = sl.vkCreateSwapchainKHRProxy;
+				}
+				if (sl.vkDestroySwapchainKHRProxy) {
+					device_functions.DestroySwapchainKHR = sl.vkDestroySwapchainKHRProxy;
+				}
+				if (sl.vkGetSwapchainImagesKHRProxy) {
+					device_functions.GetSwapchainImagesKHR = sl.vkGetSwapchainImagesKHRProxy;
+				}
+				if (sl.vkAcquireNextImageKHRProxy) {
+					device_functions.AcquireNextImageKHR = sl.vkAcquireNextImageKHRProxy;
+				}
+				if (sl.vkQueuePresentKHRProxy) {
+					device_functions.QueuePresentKHR = sl.vkQueuePresentKHRProxy;
+				}
+			}
+		}
+#endif // MODULE_STREAMLINE_ENABLED
 
 		if (enabled_device_extension_names.has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
 			device_functions.CreateRenderPass2KHR = PFN_vkCreateRenderPass2KHR(functions.GetDeviceProcAddr(vk_device, "vkCreateRenderPass2KHR"));

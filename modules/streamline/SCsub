@@ -1,0 +1,47 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+import os
+
+Import("env")
+Import("env_modules")
+
+env_sl = env_modules.Clone()
+
+# Streamline SDK paths - adjust if your SDK is at a different location
+streamline_sdk_path = os.environ.get(
+    "STREAMLINE_SDK_PATH", os.path.join(os.path.dirname(os.path.abspath(".")), "Streamline")
+)
+
+candidate_paths = [
+    streamline_sdk_path,
+    os.path.join(os.environ.get("USERPROFILE", ""), "repos", "Streamline"),
+    os.path.abspath(os.path.join(env.Dir("#").abspath, "..", "Streamline")),
+]
+
+sl_path = None
+for p in candidate_paths:
+    if os.path.isdir(os.path.join(p, "include")):
+        sl_path = p
+        break
+
+if sl_path is None:
+    print("WARNING: Streamline SDK not found. Set STREAMLINE_SDK_PATH environment variable.")
+    print("  Searched:", candidate_paths)
+    # Still build the module but it will use stubs
+    sl_path = candidate_paths[0]
+
+print(f"Streamline SDK path: {sl_path}")
+
+# Include paths
+env_sl.Prepend(CPPPATH=[os.path.join(sl_path, "include")])
+# Also add to main env so other engine files can see our headers
+env.Prepend(CPPPATH=[os.path.join(sl_path, "include")])
+
+# We dynamically load sl.interposer.dll at runtime, so no link-time dependency.
+# This keeps the engine runnable even without the Streamline DLLs present.
+
+# Module sources
+module_obj = []
+env_sl.add_source_files(module_obj, "*.cpp")
+env.modules_sources += module_obj

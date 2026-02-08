@@ -36,6 +36,12 @@
 
 #include "drivers/vulkan/godot_vulkan.h"
 
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_STREAMLINE_ENABLED
+#include "modules/streamline/streamline_vulkan_hooks.h"
+#endif
+
 const char *RenderingContextDriverVulkanWindows::_get_platform_surface_extension() const {
 	return VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 }
@@ -60,7 +66,23 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkanWindows::surface_c
 	create_info.hwnd = wpd->window;
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-	VkResult err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+	VkResult err;
+#ifdef MODULE_STREAMLINE_ENABLED
+	{
+		if (StreamlineVulkanHooks::is_available()) {
+			const StreamlineVulkanProxies &sl = StreamlineVulkanHooks::get_proxies();
+			if (sl.vkCreateWin32SurfaceKHRProxy) {
+				err = sl.vkCreateWin32SurfaceKHRProxy(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+			} else {
+				err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+			}
+		} else {
+			err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+		}
+	}
+#else
+	err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
+#endif // MODULE_STREAMLINE_ENABLED
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
 	Surface *surface = memnew(Surface);

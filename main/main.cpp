@@ -125,6 +125,10 @@
 
 #include "modules/modules_enabled.gen.h" // For mono.
 
+#ifdef MODULE_STREAMLINE_ENABLED
+#include "modules/streamline/streamline_reflex.h"
+#endif
+
 #if defined(MODULE_MONO_ENABLED) && defined(TOOLS_ENABLED)
 #include "modules/mono/editor/bindings_generator.h"
 #endif
@@ -4451,6 +4455,10 @@ bool Main::iteration() {
 
 	bool exit = false;
 
+#ifdef MODULE_STREAMLINE_ENABLED
+	StreamlineReflex::frame_begin((uint32_t)frames);
+#endif // MODULE_STREAMLINE_ENABLED
+
 	// process all our active interfaces
 #ifndef _3D_DISABLED
 	XRServer::get_singleton()->_process();
@@ -4458,6 +4466,10 @@ bool Main::iteration() {
 
 	NavigationServer2D::get_singleton()->sync();
 	NavigationServer3D::get_singleton()->sync();
+
+#ifdef MODULE_STREAMLINE_ENABLED
+	StreamlineReflex::mark_simulation_start((uint32_t)frames);
+#endif // MODULE_STREAMLINE_ENABLED
 
 	for (int iters = 0; iters < advance.physics_steps; ++iters) {
 		if (Input::get_singleton()->is_agile_input_event_flushing()) {
@@ -4524,6 +4536,10 @@ bool Main::iteration() {
 		Input::get_singleton()->flush_buffered_events();
 	}
 
+#ifdef MODULE_STREAMLINE_ENABLED
+	StreamlineReflex::mark_simulation_end((uint32_t)frames);
+#endif // MODULE_STREAMLINE_ENABLED
+
 	uint64_t process_begin = OS::get_singleton()->get_ticks_usec();
 
 	if (OS::get_singleton()->get_main_loop()->process(process_step * time_scale)) {
@@ -4538,6 +4554,10 @@ bool Main::iteration() {
 								 DisplayServer::get_singleton()->has_additional_outputs()) &&
 			RenderingServer::get_singleton()->is_render_loop_enabled();
 
+#ifdef MODULE_STREAMLINE_ENABLED
+	StreamlineReflex::mark_render_submit_start((uint32_t)frames);
+#endif // MODULE_STREAMLINE_ENABLED
+
 	if (wants_present || has_pending_resources_for_processing) {
 		wants_present |= force_redraw_requested;
 		if ((!force_redraw_requested) && OS::get_singleton()->is_in_low_processor_usage_mode()) {
@@ -4551,6 +4571,10 @@ bool Main::iteration() {
 			force_redraw_requested = false;
 		}
 	}
+
+#ifdef MODULE_STREAMLINE_ENABLED
+	StreamlineReflex::mark_render_submit_end((uint32_t)frames);
+#endif // MODULE_STREAMLINE_ENABLED
 
 	process_ticks = OS::get_singleton()->get_ticks_usec() - process_begin;
 	process_max = MAX(process_ticks, process_max);

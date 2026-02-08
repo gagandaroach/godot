@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StreamlineManager" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Manages NVIDIA Streamline SDK features (DLSS Frame Generation, DLSS Super Resolution, Reflex).
+	</brief_description>
+	<description>
+		StreamlineManager provides access to NVIDIA Streamline SDK features including DLSS Frame Generation (FG), DLSS Super Resolution (SR), and Reflex low-latency technology.
+		This singleton is automatically registered when the Streamline module is enabled and an NVIDIA GPU with compatible drivers is detected. On non-NVIDIA hardware or when the Streamline SDK DLLs are not present, all methods gracefully return unavailable/disabled status.
+		Access via [code]Engine.get_singleton("StreamlineManager")[/code] in GDScript or C#.
+	</description>
+	<methods>
+		<method name="is_streamline_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the Streamline SDK was successfully initialized.
+			</description>
+		</method>
+		<method name="is_dlss_fg_available">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if DLSS Frame Generation is supported on this system. Requires RTX 40-series (Ada) or newer GPU.
+			</description>
+		</method>
+		<method name="is_dlss_sr_available">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if DLSS Super Resolution is supported. Requires RTX 20-series or newer GPU.
+			</description>
+		</method>
+		<method name="is_reflex_available">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if NVIDIA Reflex low-latency is supported. Requires GTX 900-series or newer.
+			</description>
+		</method>
+		<method name="set_dlss_fg_enabled">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Enables or disables DLSS Frame Generation. When enabled, SL generates interpolated frames at the SwapChain Present level, approximately doubling the displayed framerate. Reflex is automatically enabled when FG is turned on.
+			</description>
+		</method>
+		<method name="get_dlss_fg_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if DLSS Frame Generation is currently enabled.
+			</description>
+		</method>
+		<method name="get_dlss_fg_status">
+			<return type="Dictionary" />
+			<description>
+				Returns a Dictionary with DLSS-FG status information including: available, enabled, estimatedVRAMUsageMB, minWidthOrHeight, numFramesActuallyPresented, numFramesToGenerateMax, status.
+			</description>
+		</method>
+		<method name="set_dlss_sr_mode">
+			<return type="void" />
+			<param index="0" name="mode" type="int" />
+			<description>
+				Sets the DLSS Super Resolution mode. Values: 0=Off, 1=MaxPerformance, 2=Balanced, 3=MaxQuality, 4=UltraPerformance, 5=UltraQuality, 6=DLAA.
+			</description>
+		</method>
+		<method name="get_dlss_sr_mode" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the current DLSS-SR mode.
+			</description>
+		</method>
+		<method name="get_dlss_sr_optimal_settings">
+			<return type="Dictionary" />
+			<param index="0" name="mode" type="int" />
+			<description>
+				Returns optimal render settings for the given DLSS-SR mode. Dictionary contains: supported, optimalRenderWidth, optimalRenderHeight, optimalSharpness, renderWidthMin, renderHeightMin, renderWidthMax, renderHeightMax.
+			</description>
+		</method>
+		<method name="set_reflex_mode">
+			<return type="void" />
+			<param index="0" name="mode" type="int" />
+			<description>
+				Sets the Reflex low-latency mode. Values: 0=Off, 1=LowLatency, 2=LowLatencyWithBoost.
+			</description>
+		</method>
+		<method name="get_reflex_mode" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the current Reflex mode.
+			</description>
+		</method>
+		<method name="get_reflex_stats">
+			<return type="Dictionary" />
+			<description>
+				Returns Reflex latency statistics. Dictionary contains: available, lowLatencyAvailable, latencyReportAvailable, frameID, gpuActiveRenderTimeUs, gpuFrameTimeUs.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="feature_availability_changed">
+			<description>
+				Emitted when feature availability changes (e.g., after GPU driver update or adapter change).
+			</description>
+		</signal>
+	</signals>
+</class>
