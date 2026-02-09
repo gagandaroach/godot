@@ -67,22 +67,7 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkanWindows::surface_c
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err;
-#ifdef MODULE_STREAMLINE_ENABLED
-	{
-		if (StreamlineVulkanHooks::is_available()) {
-			const StreamlineVulkanProxies &sl = StreamlineVulkanHooks::get_proxies();
-			if (sl.vkCreateWin32SurfaceKHRProxy) {
-				err = sl.vkCreateWin32SurfaceKHRProxy(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-			} else {
-				err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-			}
-		} else {
-			err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-		}
-	}
-#else
 	err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
-#endif // MODULE_STREAMLINE_ENABLED
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
 	Surface *surface = memnew(Surface);

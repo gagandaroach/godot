@@ -8,6 +8,7 @@
 #include <sl.h>
 #include <sl_consts.h>
 #include <sl_hooks.h>
+#include <sl_helpers_vk.h>
 
 #include <wincrypt.h>
 #include <wintrust.h>
@@ -18,16 +19,11 @@
 // Static members
 bool StreamlineVulkanHooks::sl_initialized = false;
 HMODULE StreamlineVulkanHooks::sl_interposer_module = nullptr;
-StreamlineVulkanProxies StreamlineVulkanHooks::proxies;
-PFN_vkGetInstanceProcAddr StreamlineVulkanHooks::vkGetInstanceProcAddrProxy = nullptr;
-PFN_vkGetDeviceProcAddr StreamlineVulkanHooks::vkGetDeviceProcAddrProxy = nullptr;
 VkInstance StreamlineVulkanHooks::cached_instance = VK_NULL_HANDLE;
 VkPhysicalDevice StreamlineVulkanHooks::cached_physical_device = VK_NULL_HANDLE;
 VkDevice StreamlineVulkanHooks::cached_device = VK_NULL_HANDLE;
 uint32_t StreamlineVulkanHooks::queue_family_index = 0;
 uint32_t StreamlineVulkanHooks::queue_index = 0;
-
-static StreamlineVulkanHooks *sl_hooks_instance = nullptr;
 
 // Streamline function pointers obtained via GetProcAddress
 static PFun_slInit *pfn_slInit = nullptr;
@@ -43,6 +39,7 @@ static PFun_slGetFeatureFunction *pfn_slGetFeatureFunction = nullptr;
 static PFun_slGetFeatureRequirements *pfn_slGetFeatureRequirements = nullptr;
 static PFun_slFreeResources *pfn_slFreeResources = nullptr;
 static PFun_slAllocateResources *pfn_slAllocateResources = nullptr;
+static PFun_slSetVulkanInfo *pfn_slSetVulkanInfo = nullptr;
 
 // Helper: verify NVIDIA digital signature on a DLL.
 static bool verify_nvidia_signature(const wchar_t *p_path) {
@@ -111,19 +108,6 @@ bool StreamlineVulkanHooks::load_interposer() {
 		return false;
 	}
 
-	// Get Vulkan proc address proxies
-	vkGetInstanceProcAddrProxy = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-			GetProcAddress(sl_interposer_module, "vkGetInstanceProcAddr"));
-	vkGetDeviceProcAddrProxy = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
-			GetProcAddress(sl_interposer_module, "vkGetDeviceProcAddr"));
-
-	if (!vkGetInstanceProcAddrProxy || !vkGetDeviceProcAddrProxy) {
-		print_verbose("Streamline: Failed to get Vulkan proc address proxies from sl.interposer.dll.");
-		FreeLibrary(sl_interposer_module);
-		sl_interposer_module = nullptr;
-		return false;
-	}
-
 	// Get core SL function pointers
 	pfn_slInit = reinterpret_cast<PFun_slInit *>(GetProcAddress(sl_interposer_module, "slInit"));
 	pfn_slShutdown = reinterpret_cast<PFun_slShutdown *>(GetProcAddress(sl_interposer_module, "slShutdown"));
@@ -138,6 +122,7 @@ bool StreamlineVulkanHooks::load_interposer() {
 	pfn_slGetFeatureRequirements = reinterpret_cast<PFun_slGetFeatureRequirements *>(GetProcAddress(sl_interposer_module, "slGetFeatureRequirements"));
 	pfn_slFreeResources = reinterpret_cast<PFun_slFreeResources *>(GetProcAddress(sl_interposer_module, "slFreeResources"));
 	pfn_slAllocateResources = reinterpret_cast<PFun_slAllocateResources *>(GetProcAddress(sl_interposer_module, "slAllocateResources"));
+	pfn_slSetVulkanInfo = reinterpret_cast<PFun_slSetVulkanInfo *>(GetProcAddress(sl_interposer_module, "slSetVulkanInfo"));
 
 	if (!pfn_slInit || !pfn_slShutdown) {
 		print_verbose("Streamline: Failed to get required SL function pointers.");
@@ -204,25 +189,7 @@ bool StreamlineVulkanHooks::init_sl() {
 	print_verbose("Streamline: slInit() succeeded. Manual hooking mode active.");
 	sl_initialized = true;
 
-	// Resolve instance-level proxies (before instance creation, use nullptr instance)
-	proxies.vkCreateInstanceProxy = reinterpret_cast<PFN_vkCreateInstance>(
-			vkGetInstanceProcAddrProxy(VK_NULL_HANDLE, "vkCreateInstance"));
-
 	return true;
-}
-
-void StreamlineVulkanHooks::resolve_device_proxies() {
-	if (!sl_initialized || cached_instance == VK_NULL_HANDLE) {
-		return;
-	}
-
-	// Instance-level proxies that need a valid instance
-	proxies.vkCreateDeviceProxy = reinterpret_cast<PFN_vkCreateDevice>(
-			vkGetInstanceProcAddrProxy(cached_instance, "vkCreateDevice"));
-	proxies.vkCreateWin32SurfaceKHRProxy = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
-			vkGetInstanceProcAddrProxy(cached_instance, "vkCreateWin32SurfaceKHR"));
-	proxies.vkDestroySurfaceKHRProxy = reinterpret_cast<PFN_vkDestroySurfaceKHR>(
-			vkGetInstanceProcAddrProxy(cached_instance, "vkDestroySurfaceKHR"));
 }
 
 void StreamlineVulkanHooks::initialize() {
@@ -236,9 +203,9 @@ void StreamlineVulkanHooks::initialize() {
 		}
 		return;
 	}
-	// Register ourselves as the VulkanHooks singleton so Godot routes
-	// vkCreateInstance/vkCreateDevice through us.
-	sl_hooks_instance = memnew(StreamlineVulkanHooks);
+	// Do NOT register as VulkanHooks — the proxy approach is fragile and
+	// can crash Godot's Vulkan init.  Instead, we call slSetVulkanInfo
+	// after Godot creates the device normally (see set_vulkan_device).
 }
 
 void StreamlineVulkanHooks::shutdown() {
@@ -250,85 +217,37 @@ void StreamlineVulkanHooks::shutdown() {
 		FreeLibrary(sl_interposer_module);
 		sl_interposer_module = nullptr;
 	}
-	if (sl_hooks_instance) {
-		memdelete(sl_hooks_instance);
-		sl_hooks_instance = nullptr;
+}
+
+void StreamlineVulkanHooks::set_vulkan_device(VkInstance p_instance, VkPhysicalDevice p_physical_device, VkDevice p_device, uint32_t p_queue_family, uint32_t p_queue_index) {
+	if (!sl_initialized || !pfn_slSetVulkanInfo) {
+		return;
+	}
+
+	cached_instance = p_instance;
+	cached_physical_device = p_physical_device;
+	cached_device = p_device;
+	queue_family_index = p_queue_family;
+	queue_index = p_queue_index;
+
+	sl::VulkanInfo vk_info{};
+	vk_info.device = p_device;
+	vk_info.instance = p_instance;
+	vk_info.physicalDevice = p_physical_device;
+	vk_info.graphicsQueueFamily = p_queue_family;
+	vk_info.graphicsQueueIndex = p_queue_index;
+	vk_info.computeQueueFamily = p_queue_family;
+	vk_info.computeQueueIndex = p_queue_index;
+	sl::Result result = pfn_slSetVulkanInfo(vk_info);
+	if (result != sl::Result::eOk) {
+		ERR_PRINT(String("Streamline: slSetVulkanInfo failed with result ") + itos((int)result));
+	} else {
+		print_verbose("Streamline: slSetVulkanInfo succeeded. SL features are now active.");
 	}
 }
 
 bool StreamlineVulkanHooks::is_available() {
 	return sl_initialized;
-}
-
-StreamlineVulkanProxies &StreamlineVulkanHooks::get_proxies() {
-	return proxies;
-}
-
-// --- VulkanHooks interface implementation ---
-
-bool StreamlineVulkanHooks::create_vulkan_instance(const VkInstanceCreateInfo *p_vulkan_create_info, VkInstance *r_instance) {
-	if (!sl_initialized || !proxies.vkCreateInstanceProxy) {
-		return false; // Let Godot use default path.
-	}
-
-	// SL's vkCreateInstance proxy adds required extensions and features automatically.
-	VkResult result = proxies.vkCreateInstanceProxy(p_vulkan_create_info, nullptr, r_instance);
-	if (result != VK_SUCCESS) {
-		ERR_PRINT("Streamline: vkCreateInstanceProxy failed.");
-		return false;
-	}
-
-	cached_instance = *r_instance;
-
-	// Now that we have an instance, resolve instance-level proxies.
-	resolve_device_proxies();
-
-	print_verbose("Streamline: VkInstance created via SL proxy.");
-	return true;
-}
-
-bool StreamlineVulkanHooks::get_physical_device(VkPhysicalDevice *r_device) {
-	// Let Godot pick the physical device normally.
-	// We cache it for later use with slSetVulkanInfo (if needed).
-	return false;
-}
-
-bool StreamlineVulkanHooks::create_vulkan_device(const VkDeviceCreateInfo *p_device_create_info, VkDevice *r_device) {
-	if (!sl_initialized || !proxies.vkCreateDeviceProxy || cached_physical_device == VK_NULL_HANDLE) {
-		// Try to get the physical device from Godot's context if we haven't cached it.
-		return false;
-	}
-
-	// SL's vkCreateDevice proxy adds required extensions, features, and extra queues.
-	VkResult result = proxies.vkCreateDeviceProxy(cached_physical_device, p_device_create_info, nullptr, r_device);
-	if (result != VK_SUCCESS) {
-		ERR_PRINT("Streamline: vkCreateDeviceProxy failed.");
-		return false;
-	}
-
-	cached_device = *r_device;
-
-	// Resolve device-level proxies now that we have a VkDevice.
-	proxies.vkCreateSwapchainKHRProxy = reinterpret_cast<PFN_vkCreateSwapchainKHR>(
-			vkGetDeviceProcAddrProxy(cached_device, "vkCreateSwapchainKHR"));
-	proxies.vkDestroySwapchainKHRProxy = reinterpret_cast<PFN_vkDestroySwapchainKHR>(
-			vkGetDeviceProcAddrProxy(cached_device, "vkDestroySwapchainKHR"));
-	proxies.vkGetSwapchainImagesKHRProxy = reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(
-			vkGetDeviceProcAddrProxy(cached_device, "vkGetSwapchainImagesKHR"));
-	proxies.vkAcquireNextImageKHRProxy = reinterpret_cast<PFN_vkAcquireNextImageKHR>(
-			vkGetDeviceProcAddrProxy(cached_device, "vkAcquireNextImageKHR"));
-	proxies.vkQueuePresentKHRProxy = reinterpret_cast<PFN_vkQueuePresentKHR>(
-			vkGetDeviceProcAddrProxy(cached_device, "vkQueuePresentKHR"));
-	proxies.vkDeviceWaitIdleProxy = reinterpret_cast<PFN_vkDeviceWaitIdle>(
-			vkGetDeviceProcAddrProxy(cached_device, "vkDeviceWaitIdle"));
-
-	print_verbose("Streamline: VkDevice created via SL proxy. All device-level proxies resolved.");
-	return true;
-}
-
-void StreamlineVulkanHooks::set_direct_queue_family_and_index(uint32_t p_queue_family_index, uint32_t p_queue_index) {
-	queue_family_index = p_queue_family_index;
-	queue_index = p_queue_index;
 }
 
 // --- Accessors for SL functions (used by StreamlineManager) ---

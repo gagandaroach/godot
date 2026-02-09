@@ -1019,22 +1019,7 @@ bool RenderingContextDriverVulkan::surface_get_needs_resize(SurfaceID p_surface)
 
 void RenderingContextDriverVulkan::surface_destroy(SurfaceID p_surface) {
 	Surface *surface = (Surface *)(p_surface);
-#ifdef MODULE_STREAMLINE_ENABLED
-	{
-		if (StreamlineVulkanHooks::is_available()) {
-			const StreamlineVulkanProxies &sl = StreamlineVulkanHooks::get_proxies();
-			if (sl.vkDestroySurfaceKHRProxy) {
-				sl.vkDestroySurfaceKHRProxy(instance, surface->vk_surface, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
-			} else {
-				vkDestroySurfaceKHR(instance, surface->vk_surface, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
-			}
-		} else {
-			vkDestroySurfaceKHR(instance, surface->vk_surface, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
-		}
-	}
-#else
 	vkDestroySurfaceKHR(instance, surface->vk_surface, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR));
-#endif // MODULE_STREAMLINE_ENABLED
 	memdelete(surface);
 }
 

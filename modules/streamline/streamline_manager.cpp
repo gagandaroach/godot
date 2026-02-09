@@ -51,9 +51,6 @@ void StreamlineManager::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_reflex_mode"), &StreamlineManager::get_reflex_mode);
 	ClassDB::bind_method(D_METHOD("get_reflex_stats"), &StreamlineManager::get_reflex_stats);
 
-	// Constants for modes
-	BIND_CONSTANT(0); // Off mode is 0 for all features
-
 	ADD_SIGNAL(MethodInfo("feature_availability_changed"));
 }
 

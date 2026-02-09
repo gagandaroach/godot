@@ -1127,28 +1127,13 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		device_functions.QueuePresentKHR = PFN_vkQueuePresentKHR(functions.GetDeviceProcAddr(vk_device, "vkQueuePresentKHR"));
 
 #ifdef MODULE_STREAMLINE_ENABLED
-		// Override with Streamline proxy function pointers when SL is active.
-		// SL proxies intercept swapchain and present calls to enable Frame Generation.
-		{
-			if (StreamlineVulkanHooks::is_available()) {
-				const StreamlineVulkanProxies &sl = StreamlineVulkanHooks::get_proxies();
-				if (sl.vkCreateSwapchainKHRProxy) {
-					device_functions.CreateSwapchainKHR = sl.vkCreateSwapchainKHRProxy;
-				}
-				if (sl.vkDestroySwapchainKHRProxy) {
-					device_functions.DestroySwapchainKHR = sl.vkDestroySwapchainKHRProxy;
-				}
-				if (sl.vkGetSwapchainImagesKHRProxy) {
-					device_functions.GetSwapchainImagesKHR = sl.vkGetSwapchainImagesKHRProxy;
-				}
-				if (sl.vkAcquireNextImageKHRProxy) {
-					device_functions.AcquireNextImageKHR = sl.vkAcquireNextImageKHRProxy;
-				}
-				if (sl.vkQueuePresentKHRProxy) {
-					device_functions.QueuePresentKHR = sl.vkQueuePresentKHRProxy;
-				}
-			}
-		}
+		// Inform Streamline about the Vulkan device so SL features (DLSS, Reflex, etc.) can initialize.
+		StreamlineVulkanHooks::set_vulkan_device(
+				context_driver->instance_get(),
+				physical_device,
+				vk_device,
+				p_queue_create_info[0].queueFamilyIndex,
+				0);
 #endif // MODULE_STREAMLINE_ENABLED
 
 		if (enabled_device_extension_names.has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
