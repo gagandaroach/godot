@@ -7,7 +7,6 @@
 
 #include <sl.h>
 #include <sl_consts.h>
-#include <sl_hooks.h>
 #include <sl_helpers_vk.h>
 
 #include <wincrypt.h>
@@ -19,11 +18,6 @@
 // Static members
 bool StreamlineVulkanHooks::sl_initialized = false;
 HMODULE StreamlineVulkanHooks::sl_interposer_module = nullptr;
-VkInstance StreamlineVulkanHooks::cached_instance = VK_NULL_HANDLE;
-VkPhysicalDevice StreamlineVulkanHooks::cached_physical_device = VK_NULL_HANDLE;
-VkDevice StreamlineVulkanHooks::cached_device = VK_NULL_HANDLE;
-uint32_t StreamlineVulkanHooks::queue_family_index = 0;
-uint32_t StreamlineVulkanHooks::queue_index = 0;
 
 // Streamline function pointers obtained via GetProcAddress
 static PFun_slInit *pfn_slInit = nullptr;
@@ -140,7 +134,9 @@ bool StreamlineVulkanHooks::init_sl() {
 	pref.showConsole = false;
 	pref.logLevel = sl::LogLevel::eDefault;
 	pref.renderAPI = sl::RenderAPI::eVulkan;
-	pref.flags |= sl::PreferenceFlags::eUseManualHooking;
+	// No eUseManualHooking — SL will attempt to auto-hook where possible.
+	// We also call slSetVulkanInfo after device creation to ensure SL
+	// knows the Vulkan handles.
 	pref.engine = sl::EngineType::eCustom;
 	pref.engineVersion = "godot-4.4.1";
 	pref.projectId = "c7-game-streamline";
@@ -155,13 +151,33 @@ bool StreamlineVulkanHooks::init_sl() {
 	pref.featuresToLoad = features;
 	pref.numFeaturesToLoad = sizeof(features) / sizeof(features[0]);
 
-	// Point SL to the directory containing the plugin DLLs
+	// Point SL to directories containing the plugin DLLs.
 	String exe_dir = OS::get_singleton()->get_executable_path().get_base_dir();
-	static std::wstring plugin_path;
-	plugin_path = (const wchar_t *)String(exe_dir).utf16().get_data();
-	static const wchar_t *paths[] = { plugin_path.c_str() };
+	static std::wstring plugin_path_exe;
+	plugin_path_exe = (const wchar_t *)String(exe_dir).utf16().get_data();
+
+	String sdk_bin_dir;
+	String sdk_path = OS::get_singleton()->get_environment("STREAMLINE_SDK_PATH");
+	if (sdk_path.is_empty()) {
+		String userprofile = OS::get_singleton()->get_environment("USERPROFILE");
+		sdk_path = userprofile.path_join("repos").path_join("Streamline");
+	}
+	sdk_bin_dir = sdk_path.path_join("bin").path_join("x64");
+
+	static std::wstring plugin_path_sdk;
+	static const wchar_t *paths[2];
+	int num_paths = 0;
+
+	paths[num_paths++] = plugin_path_exe.c_str();
+
+	// Only add SDK path if different from exe dir
+	if (sdk_bin_dir.simplify_path() != exe_dir.simplify_path()) {
+		plugin_path_sdk = (const wchar_t *)String(sdk_bin_dir).utf16().get_data();
+		paths[num_paths++] = plugin_path_sdk.c_str();
+	}
+
 	pref.pathsToPlugins = paths;
-	pref.numPathsToPlugins = 1;
+	pref.numPathsToPlugins = num_paths;
 
 	// Log callback
 	pref.logMessageCallback = [](sl::LogType type, const char *msg) {
@@ -186,9 +202,8 @@ bool StreamlineVulkanHooks::init_sl() {
 		return false;
 	}
 
-	print_verbose("Streamline: slInit() succeeded. Manual hooking mode active.");
+	print_verbose("Streamline: slInit() succeeded.");
 	sl_initialized = true;
-
 	return true;
 }
 
@@ -203,9 +218,6 @@ void StreamlineVulkanHooks::initialize() {
 		}
 		return;
 	}
-	// Do NOT register as VulkanHooks — the proxy approach is fragile and
-	// can crash Godot's Vulkan init.  Instead, we call slSetVulkanInfo
-	// after Godot creates the device normally (see set_vulkan_device).
 }
 
 void StreamlineVulkanHooks::shutdown() {
@@ -224,12 +236,6 @@ void StreamlineVulkanHooks::set_vulkan_device(VkInstance p_instance, VkPhysicalD
 		return;
 	}
 
-	cached_instance = p_instance;
-	cached_physical_device = p_physical_device;
-	cached_device = p_device;
-	queue_family_index = p_queue_family;
-	queue_index = p_queue_index;
-
 	sl::VulkanInfo vk_info{};
 	vk_info.device = p_device;
 	vk_info.instance = p_instance;
@@ -242,7 +248,7 @@ void StreamlineVulkanHooks::set_vulkan_device(VkInstance p_instance, VkPhysicalD
 	if (result != sl::Result::eOk) {
 		ERR_PRINT(String("Streamline: slSetVulkanInfo failed with result ") + itos((int)result));
 	} else {
-		print_verbose("Streamline: slSetVulkanInfo succeeded. SL features are now active.");
+		print_verbose("Streamline: slSetVulkanInfo succeeded.");
 	}
 }
 

@@ -1127,14 +1127,14 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		device_functions.QueuePresentKHR = PFN_vkQueuePresentKHR(functions.GetDeviceProcAddr(vk_device, "vkQueuePresentKHR"));
 
 #ifdef MODULE_STREAMLINE_ENABLED
-		// Inform Streamline about the Vulkan device so SL features (DLSS, Reflex, etc.) can initialize.
+		// Inform Streamline about the Vulkan device so SL features can initialize.
 		StreamlineVulkanHooks::set_vulkan_device(
 				context_driver->instance_get(),
 				physical_device,
 				vk_device,
 				p_queue_create_info[0].queueFamilyIndex,
 				0);
-#endif // MODULE_STREAMLINE_ENABLED
+#endif
 
 		if (enabled_device_extension_names.has(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)) {
 			device_functions.CreateRenderPass2KHR = PFN_vkCreateRenderPass2KHR(functions.GetDeviceProcAddr(vk_device, "vkCreateRenderPass2KHR"));

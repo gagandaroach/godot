@@ -8,9 +8,9 @@
 #undef MemoryBarrier
 #include <vulkan/vulkan.h>
 
-// Manages Streamline SDK lifecycle and provides Vulkan device info to SL.
-// Does NOT intercept Vulkan calls — instead, after Godot creates the device
-// normally, call set_vulkan_device() to inform SL about the Vulkan handles.
+// Manages Streamline SDK lifecycle.
+// Loads sl.interposer.dll, calls slInit, and provides Vulkan device info
+// to SL via slSetVulkanInfo after Godot creates the Vulkan device.
 class StreamlineVulkanHooks {
 public:
 	// Module lifecycle — called from register_types.cpp
@@ -25,11 +25,6 @@ public:
 private:
 	static bool sl_initialized;
 	static HMODULE sl_interposer_module;
-	static VkInstance cached_instance;
-	static VkPhysicalDevice cached_physical_device;
-	static VkDevice cached_device;
-	static uint32_t queue_family_index;
-	static uint32_t queue_index;
 
 	static bool load_interposer();
 	static bool init_sl();
